@@ -4,9 +4,6 @@ import tailwindcss from '@tailwindcss/vite'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import siteConfiguration from './.noticeflow/make/site.json'
-
-
 // Vite config — https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   const emitSourcemaps = mode === 'development'
@@ -20,7 +17,13 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      appSiteConfiguration(siteConfiguration),
+      appSiteConfiguration({
+        title: 'NoticeFlow',
+        description: 'A smart notice hub for college students and admins that organizes WhatsApp updates by category, highlights urgent news, and enables review of uncertain messages before publishing.',
+        icons: { icon: '' },
+        robots: { index: false },
+        accessibility: { addBypassLinks: false },
+      }),
       appPublicDirSync(),
       appErrorOverlayReplay(),
       appMissedUpdateReload(),
@@ -36,9 +39,6 @@ export default defineConfig(({ mode }) => {
       host: process.env.APP_DEV_SERVER_HOST || '0.0.0.0',
       port: parseInt(process.env.PORT || '8443'),
       strictPort: true,
-      watch: {
-        ignored: ['**/.noticeflow/**'],
-      },
       // Dev proxy: forward /api and /uploads to the FastAPI backend
       proxy: {
         '/api': {
@@ -77,7 +77,7 @@ type AppSiteConfiguration = {
   accessibility?: { addBypassLinks?: boolean }
 }
 
-/** Applies /.noticeflow/make/site.json to the generated document shell. */
+/** Applies the application site metadata to the generated document shell. */
 function appSiteConfiguration(config: AppSiteConfiguration): Plugin {
   function sanitizeHtmlValue(value: string | undefined): string {
     return value?.replace(/[^a-zA-Z0-9_-]/g, '') || ''

@@ -1,137 +1,79 @@
 """
-database.py — Pure PyMySQL connection pool (utf8mb4 / utf8mb4_0900_ai_ci).
-
-We deliberately use the synchronous PyMySQL driver wrapped in a simple pool
-rather than aiomysql so the backend stays 100% CPU-friendly and
-straightforward to run on a Linux server without async driver quirks.
-FastAPI routes run the DB calls in a thread-pool executor via
-`run_in_executor`, keeping the event loop free.
-
-Connection pool: min=2, max=10, recycle every 3600 s.
+database.py
+-----------
+SQLAlchemy async engine and session factory.
+All other modules import `engine`, `Base`, and `get_db` from here.
 """
 
-import threading
-from contextlib import contextmanager
-from queue import Empty, Queue
-from typing import Generator
+from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
+from sqlalchemy.orm import DeclarativeBase
+
+# ---------------------------------------------------------
+# DATABASE URL
+# Format: mysql+aiomysql://user:password@host:port/database
+#
+# TO CONFIGURE: Create a .env file in the project root with:
+#   DB_USER=root
+#   DB_PASSWORD=your_password
+#   DB_HOST=localhost
+#   DB_PORT=3306
+#   DB_NAME=whatsapp_notices
+#
+# Then run this SQL once to create the DB:
+#   CREATE DATABASE IF NOT EXISTS whatsapp_notices CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+# ---------------------------------------------------------
+
+import os
 from urllib.parse import quote_plus
+from dotenv import load_dotenv
 
-import pymysql
-import pymysql.cursors
+load_dotenv()
 
-from .config import settings
+DB_USER     = os.getenv("DB_USER", "root")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "password")
+DB_HOST     = os.getenv("DB_HOST", "localhost")
+DB_PORT     = os.getenv("DB_PORT", "3306")
+DB_NAME     = os.getenv("DB_NAME", "whatsapp_notices")
 
-# ---------------------------------------------------------------------------
-# Pool implementation (simple bounded queue)
-# ---------------------------------------------------------------------------
-_POOL_MIN  = 2
-_POOL_MAX  = 10
-_POOL_WAIT = 10   # seconds to wait for a free connection
+# quote_plus encodes special characters in the password (e.g. @ → %40, # → %23)
+# This prevents the URL parser from misreading the host/database fields.
+_encoded_password = quote_plus(DB_PASSWORD)
 
-_pool: Queue = Queue(maxsize=_POOL_MAX)
-_pool_lock   = threading.Lock()
-_pool_count  = 0   # total connections created
+DATABASE_URL = f"mysql+aiomysql://{DB_USER}:{_encoded_password}@{DB_HOST}:{DB_PORT}/{DB_NAME}?charset=utf8mb4"
 
+# Async engine
+# NOTE: pool_pre_ping=True is intentionally removed — it is incompatible with
+# aiomysql's async connection (.ping() requires a 'reconnect' arg in sync mode).
+# pool_recycle=3600 handles stale connections safely without needing pre-ping.
+engine = create_async_engine(
+    DATABASE_URL,
+    echo=False,          # Set True to log raw SQL for debugging
+    pool_recycle=3600,
+    pool_pre_ping=False,
+)
 
-def _make_connection() -> pymysql.Connection:
-    return pymysql.connect(
-        host     = settings.db_host,
-        port     = settings.db_port,
-        user     = settings.db_user,
-        password = settings.db_password,
-        database = settings.db_name,
-        charset  = "utf8mb4",
-        init_command = "SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci",
-        cursorclass = pymysql.cursors.DictCursor,
-        autocommit  = False,
-        connect_timeout = 10,
-    )
-
-
-def _ping_connection(conn: pymysql.Connection) -> bool:
-    """Return True if the connection is alive; replace silently if not."""
-    try:
-        conn.ping(reconnect=False)
-        return True
-    except Exception:
-        return False
+# Session factory: expire_on_commit=False keeps objects usable after commit
+AsyncSessionLocal = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
+)
 
 
-def init_pool() -> None:
-    """Pre-warm the pool with _POOL_MIN connections at startup."""
-    global _pool_count
-    with _pool_lock:
-        for _ in range(_POOL_MIN):
-            conn = _make_connection()
-            _pool.put_nowait(conn)
-            _pool_count += 1
+class Base(DeclarativeBase):
+    """Shared declarative base — all ORM models inherit from this."""
+    pass
 
 
-def _acquire() -> pymysql.Connection:
-    global _pool_count
-    try:
-        conn = _pool.get(timeout=_POOL_WAIT)
-        if not _ping_connection(conn):
-            try:
-                conn.close()
-            except Exception:
-                pass
-            conn = _make_connection()
-        return conn
-    except Empty:
-        # Pool exhausted → create a temporary overflow connection
-        with _pool_lock:
-            if _pool_count < _POOL_MAX * 2:   # hard cap
-                conn = _make_connection()
-                _pool_count += 1
-                return conn
-        raise RuntimeError("DB connection pool exhausted")
-
-
-def _release(conn: pymysql.Connection) -> None:
-    try:
-        if _pool.full():
-            conn.close()
-        else:
-            _pool.put_nowait(conn)
-    except Exception:
-        try:
-            conn.close()
-        except Exception:
-            pass
-
-
-# ---------------------------------------------------------------------------
-# Context manager for route handlers
-# ---------------------------------------------------------------------------
-@contextmanager
-def get_db() -> Generator[pymysql.Connection, None, None]:
+async def get_db():
     """
-    Yields a live PyMySQL connection.
-    Commits on clean exit, rolls back on exception, always returns to pool.
+    FastAPI dependency that yields a DB session and guarantees cleanup.
+    Usage: db: AsyncSession = Depends(get_db)
     """
-    conn = _acquire()
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
+    async with AsyncSessionLocal() as session:
         try:
-            conn.rollback()
+            yield session
+            await session.commit()
         except Exception:
-            pass
-        raise
-    finally:
-        _release(conn)
-
-
-# ---------------------------------------------------------------------------
-# Convenience: run a simple SELECT 1 health probe
-# ---------------------------------------------------------------------------
-def db_ping() -> bool:
-    try:
-        with get_db() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1")
-        return True
-    except Exception:
-        return False
+            await session.rollback()
+            raise

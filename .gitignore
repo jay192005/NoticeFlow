@@ -20,7 +20,6 @@ yarn-error.log*
 
 # ── Frontend build output ─────────────────────────────────────────────────────
 frontend/dist/
-"NoticeFlow Dashboard/dist/"
 
 # ── WhatsApp session & browser cache (runtime generated) ─────────────────────
 .wwebjs_auth/
@@ -31,7 +30,7 @@ uploads/
 
 # ── ML model weights & caches (too large for git) ────────────────────────────
 *.pt
-!layoutmv3/my-custom-layoutlmv3-optimized.pt
+!ml/layoutmv3/my-custom-layoutlmv3-optimized.pt
 *.onnx
 *.bin
 model_cache/
@@ -40,7 +39,7 @@ fastembed_cache/
 .cache/
 **/.cache/
 models--*/
-text_message_model/fastembed_cache/
+ml/text_message_model/fastembed_cache/
 
 # ── Misc OS / editor artifacts ───────────────────────────────────────────────
 .DS_Store

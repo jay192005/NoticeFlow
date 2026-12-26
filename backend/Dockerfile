@@ -1,6 +1,6 @@
 # =============================================================================
 # Backend Dockerfile — python:3.11-slim-bookworm, CPU-only
-# Build context: repo root  (docker compose build backend)
+# Build context: backend/
 # =============================================================================
 FROM python:3.11-slim-bookworm
 
@@ -22,19 +22,12 @@ RUN groupadd -r app && useradd -r -g app -d /app -s /sbin/nologin app
 WORKDIR /app
 
 # ── Python dependencies (layer-cached until requirements change) ──────────────
-COPY backend/requirements.txt ./requirements.txt
+COPY requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 # ── Application source ────────────────────────────────────────────────────────
-# Root-level Python modules (classifier, extractor, router, models, schemas,
-# database — the ones that main.py imports from PYTHONPATH=/app)
-COPY classifier.py extractor.py router.py models.py schemas.py database.py ./
-
-# backend/app package
-COPY backend/app ./backend/app/
-
-# Trained model (pickle + fastembed cache pre-baked into image)
-COPY text_message_model/ ./text_message_model/
+# Application package and its small production classifier artifact
+COPY app/ ./app/
 
 # ── Writable runtime directories ──────────────────────────────────────────────
 RUN mkdir -p /app/uploads /app/model_cache && \
@@ -54,8 +47,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=10s --start-period=90s --retries=5 \
     CMD curl -fs http://127.0.0.1:8000/api/health || exit 1
 
-# 1 worker: single process for 2.5 GB RAM budget; OCR is multi-threaded internally
-CMD ["uvicorn", "backend.app.main:app", \
+# 1 worker: single process for the configured backend memory budget
+CMD ["uvicorn", "app.main:app", \
      "--host", "0.0.0.0", \
      "--port", "8000", \
      "--workers", "1", \

@@ -22,12 +22,14 @@ git clone https://github.com/your-org/messge_categorization.git
 cd messge_categorization
 
 cp .env.example .env
-nano .env   # set DB_PASSWORD (required), BOT_TOKEN, ADMIN_KEY, ALLOWED_GROUP_IDS, APP_PORT
+nano .env   # set DB_PASSWORD, JWT_SECRET, ADMIN_REGISTRATION_KEY and deployment options
 ```
 
-**Minimum required change** — set a strong `DB_PASSWORD`:
+Set unique, strong secrets before starting the stack:
 ```
 DB_PASSWORD=s0m3-str0ng-p@ssw0rd
+JWT_SECRET=<long-random-secret>
+ADMIN_REGISTRATION_KEY=<separate-random-secret>
 ```
 
 ---
@@ -43,7 +45,7 @@ Subsequent rebuilds are fast thanks to Docker layer caching.
 
 Watch startup progress:
 ```bash
-docker compose logs -f backend        # wait for "✅ ML classifier loaded"
+docker compose ps                     # wait for backend to report healthy
 docker compose logs -f whatsapp-bot   # QR code appears here on first run
 ```
 
@@ -143,10 +145,10 @@ Schedule both with a nightly cron job:
 | Service | `mem_limit` | Notes |
 |---------|------------|-------|
 | mysql | 1 GB | InnoDB buffer pool |
-| backend | 2.5 GB | FastEmbed ONNX + RapidOCR |
+| backend | 1536 MB | FastEmbed ONNX + RapidOCR |
 | whatsapp-bot | 1.5 GB | Chromium headless |
 | frontend | 256 MB | Static Nginx |
-| **Total** | **~5.3 GB** | ~2.7 GB headroom for OS |
+| **Total** | **~4.3 GB** | ~3.7 GB headroom for OS |
 
 ---
 
@@ -155,7 +157,7 @@ Schedule both with a nightly cron job:
 | Symptom | Fix |
 |---------|-----|
 | Backend exits with `DB connection failed` | Check `DB_PASSWORD` matches in `.env`; wait for MySQL healthcheck to pass |
-| `FileNotFoundError: Classifier not found` | Ensure `text_message_model/semantic_notice_clf.pkl` is committed (not in `.gitignore`) |
+| `FileNotFoundError: Classifier not found` | Ensure `backend/app/ml_artifacts/semantic_notice_clf.pkl` is present |
 | Bot shows `ECONNREFUSED` | Backend is still loading; it retries automatically |
 | QR code re-appears after restart | `wwebjs_auth` volume was deleted; re-scan once |
 | Frontend returns 502 on `/api/` | Backend not healthy yet; check `docker compose logs backend` |

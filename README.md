@@ -4,8 +4,6 @@ NoticeFlow is a WhatsApp-first notice categorization system for a college or dep
 
 The deployed classification pipeline is CPU-only. It uses semantic text embeddings plus a Logistic Regression classifier, with OCR used for images and scanned PDFs. The repository also contains older TF-IDF/SVM and LayoutLMv3 experiments; they are **not** the default Docker inference path described below.
 
-> **Important Docker status:** `docker-compose.yml` currently overrides the backend Dockerfile command with `uvicorn main:app`. The Docker image does not copy root `main.py`, so this override is incompatible with the image. Use `backend.app.main:app`, or remove the Compose `command:` override and rely on the Dockerfile command.
-
 ---
 
 ## Table of contents
@@ -173,7 +171,7 @@ The React dashboard reads the API directly and polls selected views while the br
 
 ### Training model
 
-The production semantic classifier is trained by `text_message_model/train_semantic_model.py`.
+The production semantic classifier is trained by `ml/text_message_model/train_semantic_model.py`.
 
 ```text
 Text
@@ -203,11 +201,11 @@ Training settings:
 - random seed `42`;
 - ONNX CPU execution through FastEmbed.
 
-The saved artifact is `text_message_model/semantic_notice_clf.pkl`. It contains the classifier, embedding model name, class names, training timestamp, row counts, and holdout accuracy.
+The saved runtime artifact is `backend/app/ml_artifacts/semantic_notice_clf.pkl`. It contains the classifier, embedding model name, class names, training timestamp, row counts, and holdout accuracy.
 
 ### Runtime classifier
 
-`classifier.py` loads the artifact once and exposes a thread-safe singleton.
+`backend/app/services/classifier.py` loads the artifact once and exposes a thread-safe singleton.
 
 For each classification:
 
@@ -246,7 +244,7 @@ This output is stored with the notice as `routing_action`, `model_probabilities`
 
 ## Smart routing matrix
 
-`router.py` distinguishes message and media paths:
+`backend/app/services/router.py` distinguishes message and media paths:
 
 | Input | Behavior |
 |---|---|
@@ -276,7 +274,7 @@ Uploaded message media is never inserted as a Base64 string. The backend stores 
 
 ## OCR and document extraction
 
-OCR and extraction are implemented in `extractor.py`.
+OCR and extraction are implemented in `backend/app/services/extractor.py`.
 
 ### RapidOCR
 
@@ -285,7 +283,7 @@ The OCR engine is `rapidocr-onnxruntime`, using ONNX Runtime on CPU.
 Runtime optimization:
 
 - shared OCR singleton loaded lazily on the first extraction;
-- optional synthetic warm-up helper exists in `extractor.py`, but `backend/app/main.py` does not currently call it during startup;
+- synthetic OCR warm-up runs during FastAPI startup;
 - `use_cls=False` to skip orientation handling;
 - detector and recognition ONNX thread counts can be capped;
 - longest OCR side capped at 1024 pixels;
@@ -320,7 +318,7 @@ PyMuPDF is used first:
 
 ### Legacy LayoutLMv3 artifacts
 
-The `layoutmv3/` directory contains fine-tuning and dynamic INT8 optimization code for `microsoft/layoutlmv3-base`.
+The `ml/layoutmv3/` directory contains fine-tuning and dynamic INT8 optimization code for `microsoft/layoutlmv3-base`.
 
 These files are **not imported** by the Docker backend, and the deployed `classifier.py`/`router.py` path does not load the `.pt` or model directory. The default production behavior is OCR text + the semantic embedding/classifier pipeline.
 
@@ -328,7 +326,7 @@ These files are **not imported** by the Docker backend, and the deployed `classi
 
 ## Database design
 
-The canonical schema is `schema.sql`; Docker initializes an idempotent subset in `db/init.sql`.
+`db/init.sql` is the authoritative schema for fresh Docker databases. `db/migrations/001_sla_alter.sql` upgrades an existing database.
 
 ### Core tables
 
@@ -354,7 +352,7 @@ MySQL also has indexes for dashboard feed, routing queue, WhatsApp timestamps, s
 
 The generated `admin_group_lock` column, combined with a unique constraint, ensures that only one `ADMIN` can exist per WhatsApp group.
 
-`schema.sql` is the canonical six-table schema. `db/init.sql` initializes the Docker database and seeds the core category/group tables. `sla_alter.sql` is a separate migration that adds urgency and SLA lifecycle columns; it is not executed by MySQL's Docker entrypoint, and `backend/app/main.py` does not currently start `sla_sweeper.py`. The urgency keyword therefore affects classification/routing, but the dedicated timeout auto-publish workflow is not active in the default Docker backend.
+`db/init.sql` includes the SLA lifecycle columns and indexes for fresh installs. For an existing database, apply `db/migrations/001_sla_alter.sql` once. The FastAPI startup starts `backend/app/services/sla_sweeper.py`; it periodically auto-publishes eligible queued notices according to the SLA environment settings.
 
 ---
 
@@ -388,6 +386,10 @@ The Docker backend is centered on `/api/*` routes.
 | `GET` | `/api/health` | Database/model/bot health |
 | `POST` | `/api/bot/heartbeat` | Bot liveness heartbeat |
 | `POST` | `/api/categorize` | JSON or multipart notice ingestion |
+| `POST` | `/api/auth/admin/register` | One-time admin setup; requires `X-Registration-Key` |
+| `POST` | `/api/auth/student/signup` | Student account creation using a group join code |
+| `POST` | `/api/auth/login` | Email/password login; returns a JWT |
+| `GET` | `/api/auth/me` | Current JWT user's profile |
 | `GET` | `/api/categories/summary` | Category counts and previews |
 | `GET` | `/api/notices` | Filtered/paginated notices |
 | `GET` | `/api/notices/search` | Full-text search |
@@ -395,15 +397,20 @@ The Docker backend is centered on `/api/*` routes.
 | `POST` | `/api/notices/{id}/read` | Mark a notice read/unread |
 | `POST` | `/api/notices/mark-all-read` | Mark all or category notices read |
 | `POST` | `/api/notices/{id}/bookmark` | Toggle bookmark |
+| `GET` | `/api/admin/students` | List students in the admin's group |
+| `PATCH` | `/api/admin/students/{id}/status` | Activate or deactivate a student |
+| `POST` | `/api/admin/group/rotate-code` | Rotate the student signup join code |
 | `GET` | `/api/admin/queue` | Pending review queue |
 | `PATCH` | `/api/admin/notices/{id}/review` | Approve, reject, or archive |
+| `PATCH` | `/api/admin/notices/{id}/verify` | Confirm an auto-published notice |
+| `PATCH` | `/api/admin/notices/{id}/recategorize` | Change category assignments |
 | `DELETE` | `/api/admin/notices/{id}` | Permanently delete |
 | `GET` | `/api/admin/notices` | Admin list and archive |
 | `GET` | `/api/admin/analytics` | Pipeline and category analytics |
 
 There are compatibility aliases for `/classify_payload` and `/classify_multipart`, but new integrations should use `/api/categorize`.
 
-The Docker backend in `backend/app/main.py` does not currently expose `/auth/*` registration/login routes or `/api/admin/verify` and `/api/admin/recategorize` routes that exist in the older root `main.py`. `X-Admin-Key` protects available admin routes, but full JWT/user-account authentication is not part of the active Docker backend entrypoint.
+The active backend in `backend/app/main.py` exposes admin registration/login and student signup/login routes under `/api/auth/*`, plus JWT-protected dashboard endpoints. Initial admin registration requires the `X-Registration-Key` header matching `ADMIN_REGISTRATION_KEY`.
 
 Media is exposed as `/uploads/<stored-file-name>`. Nginx forwards `/api/` and `/uploads/` to FastAPI.
 
@@ -452,10 +459,12 @@ Set at minimum:
 ```dotenv
 DB_PASSWORD=change-me-to-a-strong-password
 DB_NAME=whatsapp_notices
+JWT_SECRET=<long-random-secret>
+ADMIN_REGISTRATION_KEY=<separate-random-secret>
 APP_PORT=80
 ```
 
-Before the first Compose startup, confirm `docker-compose.yml` uses `uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log` or remove the `command:` override. Leaving `uvicorn main:app` in the Compose file will fail because the backend image does not include root `main.py`.
+The backend image uses the `backend/` directory as its build context and starts `app.main:app`. The semantic classifier artifact is copied from `backend/app/ml_artifacts/`; FastEmbed's ONNX model cache is kept in the persistent `model_cache` volume.
 
 Recommended production values:
 
@@ -517,6 +526,8 @@ Configured limits are approximately:
 |---|---|---|
 | `DB_PASSWORD` | required | MySQL root password |
 | `DB_NAME` | `whatsapp_notices` | Database name |
+| `JWT_SECRET` | required | Signs login and registration JWTs |
+| `ADMIN_REGISTRATION_KEY` | required | Protects one-time admin registration |
 | `BOT_TOKEN` | empty in development | Protects bot API calls |
 | `ADMIN_KEY` | empty in development | Protects selected admin routes |
 | `ALLOWED_ORIGINS` | localhost values | FastAPI CORS origins |
@@ -534,7 +545,7 @@ Configured limits are approximately:
 ### Security notes
 
 - Do not commit `.env`;
-- use strong, unique `DB_PASSWORD`, `BOT_TOKEN`, and `ADMIN_KEY` values;
+- use strong, unique `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_REGISTRATION_KEY`, `BOT_TOKEN`, and `ADMIN_KEY` values;
 - put the public dashboard behind HTTPS;
 - keep MySQL and FastAPI bound to loopback or private Docker networking;
 - restrict `ALLOWED_GROUP_IDS` for a deployment that should accept only selected groups.
@@ -556,17 +567,20 @@ pip install -r backend/requirements.txt
 Start MySQL first and configure `.env`, then use the production backend module:
 
 ```bash
-uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
+uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload
 ```
 
-Apply `schema.sql` or `db/init.sql` to a new MySQL database.
+Apply `db/init.sql` to a new MySQL database. For existing databases, apply `db/migrations/001_sla_alter.sql`.
 
 ### WhatsApp bot
 
 ```bash
 cd whatsapp-bot
 npm ci
-set FASTAPI_URL=http://127.0.0.1:8000
+# Bash
+export FASTAPI_URL=http://127.0.0.1:8000
+# PowerShell
+$env:FASTAPI_URL = "http://127.0.0.1:8000"
 npm start
 ```
 
@@ -590,11 +604,18 @@ The Vite development server uses the API configuration in `frontend/src/api/clie
 messge_categorization/
 |-- backend/
 |   |-- app/
-|   |   |-- main.py              # Docker FastAPI entrypoint
-|   |   |-- config.py            # Pydantic environment settings
-|   |   |-- database.py          # PyMySQL bounded connection pool
-|   |   |-- crud.py              # SQL and dashboard operations
-|   |   +-- schemas.py           # API request/response models
+|   |   |-- main.py              # FastAPI entrypoint and API routes
+|   |   |-- auth.py              # JWT and password helpers
+|   |   |-- database.py          # Async SQLAlchemy database setup
+|   |   |-- models.py            # SQLAlchemy entities
+|   |   |-- schemas.py           # API request/response models
+|   |   |-- ml_artifacts/
+|   |   |   +-- semantic_notice_clf.pkl
+|   |   +-- services/
+|   |       |-- classifier.py
+|   |       |-- extractor.py
+|   |       |-- router.py
+|   |       +-- sla_sweeper.py
 |   |-- Dockerfile
 |   +-- requirements.txt
 |-- frontend/
@@ -612,21 +633,16 @@ messge_categorization/
 |   |-- mediaDecryptor.js
 |   +-- Dockerfile
 |-- db/
-|   +-- init.sql                 # Docker MySQL bootstrap
-|-- text_message_model/
-|   |-- semantic_notice_clf.pkl  # Production classifier artifact
-|   |-- dataset_clean.csv
-|   +-- train_semantic_model.py
-|-- layoutmv3/                    # Legacy model training/optimization
-|-- classifier.py                 # Embedding + LogisticRegression runtime
-|-- extractor.py                 # RapidOCR/PDF/Office extraction
-|-- router.py                    # Multi-format Smart Router matrix
+|   |-- init.sql                 # Full fresh-install schema
+|   +-- migrations/
+|       +-- 001_sla_alter.sql    # Existing-database SLA upgrade
+|-- ml/
+|   |-- text_message_model/      # Training data and classifier trainers
+|   +-- layoutmv3/               # Legacy model training/optimization
+|-- tests/
+|   |-- test_classifier_quality.py
+|   +-- test_router_full.py
 |-- docker-compose.yml
-|-- schema.sql                    # Canonical six-table schema
-|-- sla_alter.sql                 # Optional standalone SLA migration
-|-- sla_sweeper.py                # Optional legacy/standalone SLA scheduler
-|-- test_classifier_quality.py
-|-- test_router_full.py
 |-- .env.example
 |-- DEPLOY.md
 +-- README.md
@@ -639,12 +655,12 @@ messge_categorization/
 ### Retrain the production semantic model
 
 ```bash
-python text_message_model/train_semantic_model.py
+python ml/text_message_model/train_semantic_model.py
 ```
 
 The script:
 
-- loads `text_message_model/dataset_clean.csv`;
+- loads `ml/text_message_model/dataset_clean.csv`;
 - downloads/caches `BAAI/bge-small-en-v1.5` if needed;
 - trains the balanced Logistic Regression model;
 - prints classification report and confusion matrix;
@@ -653,7 +669,7 @@ The script:
 The legacy TF-IDF/SVM trainer is:
 
 ```bash
-python text_message_model/train_svm_classifier.py
+python ml/text_message_model/train_svm_classifier.py
 ```
 
 It writes `whatsapp_svm_model.pkl`, but the Docker backend does not load it.
@@ -661,8 +677,8 @@ It writes `whatsapp_svm_model.pkl`, but the Docker backend does not load it.
 ### Quality and router tests
 
 ```bash
-python test_classifier_quality.py
-python test_router_full.py
+python tests/test_classifier_quality.py
+python tests/test_router_full.py
 ```
 
 The quality test verifies realistic text, OCR, PDF, and routing cases without database writes. The full router test includes media types and live-MySQL-dependent cleanup paths, so it should only run against a disposable test database.
@@ -678,16 +694,9 @@ This repository contains both the deployed production implementation and older i
 Important distinctions:
 
 - `backend/app/main.py` is the Docker backend entrypoint in `backend/Dockerfile`.
-- root `main.py`, `models.py`, and `schemas.py` represent an earlier SQLAlchemy/FastAPI implementation.
-- `text_message_model/whatsapp_svm_model.pkl` is a legacy TF-IDF/SVM artifact.
-- `layoutmv3/` is a legacy multimodal model experiment.
-- `sla_sweeper.py`, `sla_alter.sql`, and the SLA environment variables are an optional separate lifecycle implementation; they are not started by `backend/app/main.py`.
-- root `index.js` and root `src/` are older bot copies. Docker builds the bot from `whatsapp-bot/`.
+- `ml/text_message_model/whatsapp_svm_model.pkl` is a legacy TF-IDF/SVM artifact; production inference uses the semantic classifier in `backend/app/ml_artifacts/`.
+- `ml/layoutmv3/` is a legacy multimodal model experiment and is not loaded by the production router.
 - `/classify_payload` and `/classify_multipart` remain compatibility aliases.
-
-Before a clean Docker deployment, verify the actual backend startup command in `docker-compose.yml` and `backend/Dockerfile`. The Dockerfile starts `backend.app.main:app`, while the Compose file currently overrides it with `uvicorn main:app`; root `main.py` is not copied into the backend image. If Docker startup reports `No module named main`, change the Compose command to use `backend.app.main:app`.
-
-The Docker Compose file passes `SLA_AUTO_PUBLISH_ENABLED` and related environment variables, but the active `backend/app/main.py` entrypoint does not start the SLA scheduler. Treat `sla_sweeper.py` and `sla_alter.sql` as separate code that requires explicit integration and a schema migration.
 
 ---
 
@@ -696,7 +705,7 @@ The Docker Compose file passes `SLA_AUTO_PUBLISH_ENABLED` and related environmen
 | Symptom | Likely cause | Resolution |
 |---|---|---|
 | Backend exits or stays degraded | MySQL not ready or credentials differ | Wait for MySQL health; verify `DB_PASSWORD` and `DB_NAME` |
-| `Classifier not found` | Missing production `.pkl` artifact | Ensure `text_message_model/semantic_notice_clf.pkl` exists |
+| `Classifier not found` | Missing production `.pkl` artifact | Ensure `backend/app/ml_artifacts/semantic_notice_clf.pkl` exists |
 | QR code appears again | WhatsApp session volume missing | Preserve `wwebjs_auth`; re-scan only once |
 | Bot cannot reach backend | Wrong `FASTAPI_URL` or backend startup failed | Use `http://backend:8000` in Docker |
 | Frontend shows API 502 | Backend not healthy or route mismatch | Check backend logs and `/api/health` |

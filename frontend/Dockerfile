@@ -18,7 +18,7 @@ RUN pnpm install --frozen-lockfile
 # Copy full source (vite.config.ts, tailwind, src/, public/, index.html, etc.)
 COPY . .
 
-# Production build — VITE_API_BASE_URL left empty so Nginx proxy handles /api
+# Production build — VITE_API_URL left empty so Nginx proxy handles /api
 RUN pnpm build
 
 # ── Stage 2: serve ────────────────────────────────────────────────────────────
