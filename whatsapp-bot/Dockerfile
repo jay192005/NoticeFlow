@@ -11,6 +11,7 @@ FROM node:20-bookworm-slim
 # dumb-init          : proper PID-1 signal handling (graceful shutdown)
 RUN apt-get update && apt-get install -y --no-install-recommends \
         chromium \
+        fonts-liberation \
         fonts-noto-color-emoji \
         ca-certificates \
         dumb-init \
