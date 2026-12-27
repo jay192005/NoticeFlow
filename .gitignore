@@ -40,6 +40,7 @@ fastembed_cache/
 **/.cache/
 models--*/
 ml/text_message_model/fastembed_cache/
+ml/text_message_model/trail_1.csv
 
 # ── Misc OS / editor artifacts ───────────────────────────────────────────────
 .DS_Store
