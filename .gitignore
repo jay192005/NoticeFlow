@@ -1,5 +1,7 @@
 # ── Secrets ───────────────────────────────────────────────────────────────────
 .env
+.env.*
+!.env.example
 
 # ── Python ────────────────────────────────────────────────────────────────────
 .venv/
@@ -28,9 +30,8 @@ frontend/dist/
 # ── Runtime media upload directory ───────────────────────────────────────────
 uploads/
 
-# ── ML model weights & caches (too large for git) ────────────────────────────
+# ── ML model weights & caches (too large / not needed in git) ────────────────
 *.pt
-!ml/layoutmv3/my-custom-layoutlmv3-optimized.pt
 *.onnx
 *.bin
 model_cache/

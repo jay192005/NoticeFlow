@@ -24,6 +24,7 @@ volumes:
   uploads_data:
   model_cache:
   wwebjs_auth:
+  wwebjs_cache:
 
 services:
 
@@ -81,8 +82,8 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost}
       BOT_TOKEN:       ${BOT_TOKEN:-}
       ADMIN_KEY:       ${ADMIN_KEY:-}
-      FASTEMBED_CACHE_PATH:  /app/model_cache/fastembed
-      FASTEMBED_LOCAL_ONLY:  ${FASTEMBED_LOCAL_ONLY:-false}
+      FASTEMBED_CACHE_PATH:  /app/app/ml_artifacts/fastembed_cache
+      FASTEMBED_LOCAL_ONLY:  "true"
       # Thread caps — prevent CPU saturation on 2-vCPU VPS
       OCR_THREADS:               "1"
       OMP_NUM_THREADS:           "1"
@@ -102,6 +103,7 @@ services:
       --port 8000
       --workers 1
       --no-access-log
+      --timeout-keep-alive 75
     mem_limit: "1536m"
     cpus: "1.0"
     volumes:
@@ -143,6 +145,8 @@ services:
     volumes:
       # Persist WhatsApp session so QR only needs scanning once
       - wwebjs_auth:/app/.wwebjs_auth
+      # Persist Chromium disk cache — faster reconnects after restart
+      - wwebjs_cache:/app/.wwebjs_cache
 
   # ── Nginx + React frontend ─────────────────────────────────────────────────
   frontend:

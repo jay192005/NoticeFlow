@@ -1,2 +1,33 @@
-ml/layoutmv3/my-custom-layoutlmv3-optimized.pt filter=lfs diff=lfs merge=lfs -text
-frontend/public/favicon.png -filter -diff -merge -text
+# Normalize line endings to LF on commit (critical for Linux containers)
+* text=auto eol=lf
+
+# Explicit text types
+Dockerfile        text eol=lf
+*.sh              text eol=lf
+*.sql             text eol=lf
+*.yml             text eol=lf
+*.yaml            text eol=lf
+*.py              text eol=lf
+*.js              text eol=lf
+*.ts              text eol=lf
+*.tsx             text eol=lf
+*.jsx             text eol=lf
+*.css             text eol=lf
+*.conf            text eol=lf
+*.md              text eol=lf
+*.txt             text eol=lf
+*.json            text eol=lf
+*.toml            text eol=lf
+*.csv             text eol=lf
+
+# Binary — never diff or convert
+*.png             binary
+*.jpg             binary
+*.ico             binary
+*.gif             binary
+*.webp            binary
+*.pkl             binary
+*.npz             binary
+*.onnx            binary
+*.bin             binary
+*.pt              binary

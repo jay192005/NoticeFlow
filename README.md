@@ -316,12 +316,6 @@ PyMuPDF is used first:
 - plain text/JSON/Markdown extracts a bounded prefix;
 - code syntax is deliberately not extracted.
 
-### Legacy LayoutLMv3 artifacts
-
-The `ml/layoutmv3/` directory contains fine-tuning and dynamic INT8 optimization code for `microsoft/layoutlmv3-base`.
-
-These files are **not imported** by the Docker backend, and the deployed `classifier.py`/`router.py` path does not load the `.pt` or model directory. The default production behavior is OCR text + the semantic embedding/classifier pipeline.
-
 ---
 
 ## Database design
@@ -637,8 +631,7 @@ messge_categorization/
 |   +-- migrations/
 |       +-- 001_sla_alter.sql    # Existing-database SLA upgrade
 |-- ml/
-|   |-- text_message_model/      # Training data and classifier trainers
-|   +-- layoutmv3/               # Legacy model training/optimization
+|   +-- text_message_model/      # Training data and classifier trainers
 |-- tests/
 |   |-- test_classifier_quality.py
 |   +-- test_router_full.py
@@ -695,7 +688,6 @@ Important distinctions:
 
 - `backend/app/main.py` is the Docker backend entrypoint in `backend/Dockerfile`.
 - `ml/text_message_model/whatsapp_svm_model.pkl` is a legacy TF-IDF/SVM artifact; production inference uses the semantic classifier in `backend/app/ml_artifacts/`.
-- `ml/layoutmv3/` is a legacy multimodal model experiment and is not loaded by the production router.
 - `/classify_payload` and `/classify_multipart` remain compatibility aliases.
 
 ---

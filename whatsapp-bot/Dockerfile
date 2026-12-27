@@ -24,7 +24,7 @@ ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
 WORKDIR /app
 
 # ── Node dependencies ─────────────────────────────────────────────────────────
-COPY package.json ./
+COPY package.json package-lock.json ./
 # npm ci is deterministic and skips devDependencies in production
 RUN npm ci --omit=dev
 
@@ -35,8 +35,6 @@ COPY mediaDecryptor.js ./
 # ── Runtime directories ───────────────────────────────────────────────────────
 # .wwebjs_auth is bind-mounted as a named volume (QR session persists restarts)
 RUN mkdir -p uploads .wwebjs_auth .wwebjs_cache
-
-EXPOSE 3001
 
 # dumb-init as PID 1 → proper SIGTERM propagation to Node
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]

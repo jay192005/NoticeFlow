@@ -5,16 +5,14 @@ pydantic==2.9.2
 python-multipart==0.0.12
 
 # ── Image Processing & OCR ────────────────────────────────
-# pytesseract removed — replaced by RapidOCR
 Pillow==10.4.0
 rapidocr-onnxruntime==1.2.3
 pymupdf
 
-# ── ML Inference (CPU-only — no torch, no GPU) ────────────
+# ── ML Inference (CPU-only) ───────────────────────────────
 fastembed==0.4.1
 scikit-learn==1.5.2
 numpy==1.26.4
-# pandas kept for any data utilities
 pandas==2.2.3
 
 # ── Database ──────────────────────────────────────────────
@@ -32,13 +30,9 @@ email-validator==2.2.0
 apscheduler==3.11.3
 
 # ── Office document extraction ────────────────────────────
-openpyxl
-python-pptx
-python-docx
+openpyxl==3.1.5
+python-pptx==1.0.2
+python-docx==1.1.2
 
-# ── NOT installed in production container ─────────────────
-# torch        — LayoutLMv3 fine-tuning only (run offline, not at runtime)
-# transformers — same
-# datasets     — training only
-# accelerate   — training only
-# evaluate     — training only
+# ── Training only — never installed in the production container ───────────
+# torch, torchvision, transformers, datasets, accelerate, evaluate
