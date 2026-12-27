@@ -30,7 +30,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ ./app/
 
 # ── Writable runtime directories ──────────────────────────────────────────────
-RUN mkdir -p /app/uploads /app/model_cache && \
+RUN mkdir -p /app/uploads /app/model_cache/fastembed && \
     chown -R app:app /app/uploads /app/model_cache
 
 # ── Environment ───────────────────────────────────────────────────────────────
@@ -44,7 +44,7 @@ USER app
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=20s --timeout=10s --start-period=90s --retries=5 \
+HEALTHCHECK --interval=20s --timeout=10s --start-period=180s --retries=5 \
     CMD curl -fs http://127.0.0.1:8000/api/health || exit 1
 
 # 1 worker: single process for the configured backend memory budget

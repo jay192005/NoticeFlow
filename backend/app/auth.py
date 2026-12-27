@@ -29,7 +29,11 @@ from .models import User, WhatsAppGroup
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
-JWT_SECRET   = os.getenv("JWT_SECRET", "dev-insecure-secret-change-me")
+JWT_SECRET   = os.getenv("JWT_SECRET") or ""
+if not JWT_SECRET:
+    import sys
+    print("FATAL: JWT_SECRET env var is not set", file=sys.stderr)
+    sys.exit(1)
 JWT_ALG      = "HS256"
 JWT_EXP_MIN  = int(os.getenv("JWT_EXPIRE_MINUTES", "1440"))
 ADMIN_KEY    = os.getenv("ADMIN_KEY")          # optional transitional static key

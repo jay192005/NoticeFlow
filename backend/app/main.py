@@ -99,14 +99,21 @@ _BOT_ONLINE_WINDOW = 120  # seconds
 # ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
-app = FastAPI(title="WhatsApp Notice Classifier — AIDS Workspace")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
+_CORS_ORIGINS_ENV = os.getenv("ALLOWED_ORIGINS", "")
+_CORS_ORIGINS = (
+    [o.strip() for o in _CORS_ORIGINS_ENV.split(",") if o.strip()]
+    if _CORS_ORIGINS_ENV
+    else [
         "http://localhost:3000", "http://localhost:5173",
         "http://127.0.0.1:3000", "http://127.0.0.1:5173",
         "http://localhost:8443", "http://127.0.0.1:8443",
-    ],
+    ]
+)
+
+app = FastAPI(title="WhatsApp Notice Classifier — AIDS Workspace")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_CORS_ORIGINS,
     allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
 )
 
