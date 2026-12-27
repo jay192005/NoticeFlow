@@ -1,0 +1,21 @@
+# Root .dockerignore — used when build context is the repo root (.)
+.git
+.gitignore
+.gitattributes
+.env
+.env.*
+!.env.example
+.kiro
+*.md
+inspect_pkl.py
+ml
+tests
+**/__pycache__
+**/*.pyc
+.venv
+**/node_modules
+frontend/dist
+.wwebjs_auth
+.wwebjs_cache
+uploads
+**/fastembed_cache

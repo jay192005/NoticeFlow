@@ -1,7 +1,10 @@
-node_modules/
-.wwebjs_auth/
-.wwebjs_cache/
-uploads/
+# whatsapp-bot/.dockerignore — build context: whatsapp-bot/
+.git
 .env
+.env.*
+node_modules
+.wwebjs_auth
+.wwebjs_cache
+session
+auth_info*
 *.log
-npm-debug.log*

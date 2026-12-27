@@ -1,5 +1,12 @@
-node_modules/
-dist/
+# frontend/.dockerignore — build context: frontend/
+.git
+.gitattributes
+.gitignore
+.mise.toml
 .env
+.env.*
+node_modules
+dist
+AGENTS.md
+CLAUDE.md
 *.log
-.figma/

@@ -1,17 +1,16 @@
-# Backend build context only
-__pycache__/
-**/__pycache__/
+# backend/.dockerignore — build context: backend/
+# app/ml_artifacts/semantic_notice_clf.pkl is intentionally NOT ignored
+.git
+.env
+.env.*
+.venv
+venv
+__pycache__
+**/__pycache__
 *.pyc
 *.pyo
-*.pyd
-.venv/
-.env
+.pytest_cache
+fastembed_cache
+**/fastembed_cache
+uploads
 *.log
-uploads/
-model_cache/
-node_modules/
-.wwebjs_auth/
-.wwebjs_cache/
-.git/
-*.zip
-_smoke_test.py
