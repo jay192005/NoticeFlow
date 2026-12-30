@@ -705,3 +705,218 @@ Important distinctions:
 | Blank image or PDF goes to admin | OCR did not produce enough readable text | Expected guard behavior; add caption or manually review |
 | QR volume not shared | Compose volume deleted | Recreate by scanning again |
 | Docker model download waits | FastEmbed cache or network unavailable | Allow first cache download or use `FASTEMBED_LOCAL_ONLY=true` after seeding |
+
+
+---
+
+## Deploy NoticeFlow on a Cloud VPS (Ubuntu 22.04)
+
+### Requirements
+
+| Resource | Minimum |
+|---|---|
+| CPU | 4 vCPU |
+| RAM | 8 GB |
+| Disk | 40 GB SSD |
+| OS | Ubuntu 22.04 LTS |
+
+Recommended providers: **DigitalOcean, Hetzner, AWS EC2 (t3.large), Oracle Cloud Free Tier (ARM)**
+
+---
+
+### Step 1 — Connect and Update the Server
+
+```bash
+ssh root@YOUR_SERVER_IP
+apt update && apt upgrade -y
+```
+
+---
+
+### Step 2 — Install Docker
+
+```bash
+curl -fsSL https://get.docker.com | sh
+usermod -aG docker $USER
+docker compose version   # must show v2.x
+```
+
+---
+
+### Step 3 — Install Git and Clone the Repo
+
+```bash
+apt install -y git
+git clone https://github.com/jay192005/NoticeFlow.git
+cd NoticeFlow
+```
+
+---
+
+### Step 4 — Create Your .env File
+
+```bash
+cp .env.example .env
+nano .env
+```
+
+Fill in these values:
+
+```
+DB_PASSWORD=your-strong-random-password
+JWT_SECRET=your-long-random-jwt-secret
+ADMIN_REGISTRATION_KEY=your-admin-setup-key
+ALLOWED_ORIGINS=http://YOUR_SERVER_IP
+APP_PORT=80
+ALLOWED_GROUP_IDS=          # leave empty first, fill after QR scan
+LOG_GROUP_IDS=true           # set true on first run to find group IDs
+```
+
+Generate strong secrets with:
+
+```bash
+openssl rand -hex 32   # run twice — once for JWT_SECRET, once for DB_PASSWORD
+```
+
+---
+
+### Step 5 — Build and Start Everything
+
+```bash
+docker compose build --no-cache
+docker compose up -d
+```
+
+---
+
+### Step 6 — Monitor Startup
+
+```bash
+docker compose ps                     # wait for backend to show healthy
+docker compose logs -f backend        # watch model load (~90–180 seconds)
+docker compose logs -f whatsapp-bot   # QR code appears here
+```
+
+---
+
+### Step 7 — Scan WhatsApp QR Code
+
+- Open bot logs: `docker compose logs -f whatsapp-bot`
+- On your phone: **WhatsApp → Settings → Linked Devices → Link a Device**
+- Scan the QR code that appears in the terminal
+
+The session is saved to the `wwebjs_auth` volume and survives restarts — you only scan once.
+
+---
+
+### Step 8 — Find Your WhatsApp Group IDs
+
+```bash
+docker compose logs whatsapp-bot | grep "@g.us"
+```
+
+Copy the group JID, update `.env`:
+
+```
+LOG_GROUP_IDS=false
+ALLOWED_GROUP_IDS=120363412868566160@g.us
+```
+
+Then restart the bot:
+
+```bash
+docker compose restart whatsapp-bot
+```
+
+---
+
+### Step 9 — Register the Admin Account
+
+This is a one-time setup call. Use the `ADMIN_REGISTRATION_KEY` you set in `.env`:
+
+```bash
+curl -X POST http://YOUR_SERVER_IP/api/auth/admin/register \
+  -H "Content-Type: application/json" \
+  -H "X-Registration-Key: your-admin-setup-key" \
+  -d '{
+    "source_group_id": "120363412868566160@g.us",
+    "group_name": "AI & DS Department",
+    "department": "AI & DS",
+    "full_name": "Admin",
+    "email": "admin@yourdomain.com",
+    "password": "your-admin-password"
+  }'
+```
+
+After this succeeds, remove or rotate `ADMIN_REGISTRATION_KEY` from `.env` for security.
+
+---
+
+### Step 10 — Verify Everything is Running
+
+```bash
+docker compose ps                        # all 4 containers running/healthy
+curl http://YOUR_SERVER_IP/api/health    # returns {"status":"ok"}
+```
+
+Open `http://YOUR_SERVER_IP` in your browser — the dashboard should load.
+
+---
+
+### Step 11 — Add HTTPS with a Domain (Recommended)
+
+Point your domain's DNS A record to `YOUR_SERVER_IP`, then:
+
+```bash
+apt install -y nginx certbot python3-certbot-nginx
+certbot --nginx -d yourdomain.com
+```
+
+Update `.env`:
+
+```
+ALLOWED_ORIGINS=https://yourdomain.com
+```
+
+```bash
+docker compose restart backend
+```
+
+---
+
+### Useful Operational Commands
+
+```bash
+# View all logs
+docker compose logs -f
+
+# Restart a single service
+docker compose restart backend
+
+# Stop everything (keeps volumes and data)
+docker compose down
+
+# Stop and delete all data (WARNING: destroys DB and uploads)
+docker compose down -v
+
+# Backup database
+docker compose exec mysql \
+  mysqldump -u root -p"${DB_PASSWORD}" whatsapp_notices > backup_$(date +%Y%m%d).sql
+
+# Update to latest code
+git pull
+docker compose build --no-cache
+docker compose up -d
+```
+
+---
+
+### Memory Budget (4 vCPU / 8 GB)
+
+| Service | Memory limit | Notes |
+|---|---|---|
+| mysql | 1 GB | InnoDB buffer pool |
+| backend | 1.5 GB | FastEmbed ONNX + RapidOCR |
+| whatsapp-bot | 1.5 GB | Chromium headless |
+| frontend | 256 MB | Static Nginx |
+| **Total** | **~4.3 GB** | ~3.7 GB headroom for OS |
