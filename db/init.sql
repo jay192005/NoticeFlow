@@ -264,3 +264,4 @@ ORDER BY received_at DESC;
 -- UPDATE users
 -- SET password_hash = '$2b$12$PASTE_YOUR_HASH_HERE'
 -- WHERE email = 'admin@beaids.edu';
+-- Admin@2027

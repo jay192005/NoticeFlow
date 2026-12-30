@@ -24,7 +24,6 @@ const { decryptWhatsAppMedia } = require('../mediaDecryptor');
 // Config
 // ---------------------------------------------------------------------------
 const UPLOADS_DIR  = path.join(__dirname, '..', 'uploads');
-const LOG_GROUP_IDS = (process.env.LOG_GROUP_IDS || 'false').toLowerCase() === 'true';
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 // ---------------------------------------------------------------------------
@@ -210,57 +209,47 @@ client.on('qr', qr => {
 
 client.on('ready', async () => {
     console.log('✅ WhatsApp client ready.');
-    console.log(`   Allowed groups: ${ALLOWED_GROUP_IDS.length ? ALLOWED_GROUP_IDS.join(', ') : '(all)'}`);
+    console.log(`   Allowed groups: ${ALLOWED_GROUP_IDS.length ? ALLOWED_GROUP_IDS.join(', ') : '(all — no filter)'}`);
     console.log(`   Uploads dir   : ${UPLOADS_DIR}`);
 
-    if (LOG_GROUP_IDS) {
-        console.log('   Waiting 8s for chat sync before listing groups…');
-        await new Promise(r => setTimeout(r, 8000));
-        try {
-            const probeResult = await client.pupPage.evaluate(() => {
-                try {
-                    const store = window.require('WAWebCollections');
-                    const col = store.Chat;
-                    const arr = typeof col.getModelsArray === 'function' ? col.getModelsArray()
-                              : typeof col.models !== 'undefined'        ? [...col.models]
-                              : [];
-                    if (arr.length === 0) return { error: 'empty array' };
-
-                    // Sample first item to see what properties are available
-                    const sample = arr[0];
-                    const sampleKeys = Object.keys(sample).slice(0, 30);
-                    const sampleId   = sample.id?._serialized || String(sample.id);
-
-                    // Find groups by ID pattern (@g.us) since isGroup may not exist
-                    const groups = arr
-                        .filter(c => {
-                            const id = c.id?._serialized || String(c.id);
-                            return id.endsWith('@g.us');
-                        })
-                        .map(c => ({
-                            name: c.name || c.formattedTitle || c.id?._serialized || '',
-                            id:   c.id?._serialized || String(c.id),
-                        }));
-
-                    return { total: arr.length, sampleKeys, sampleId, groups };
-                } catch (e) {
-                    return { error: e.message };
-                }
-            });
-
-            if (probeResult?.error) {
-                console.error('   Probe error:', probeResult.error);
-            } else if (Array.isArray(probeResult?.groups) && probeResult.groups.length > 0) {
-                console.log('\n📋 Joined groups (copy the ID → ALLOWED_GROUP_IDS in .env):');
-                probeResult.groups.forEach(g => console.log(`   "${g.name}"  →  ${g.id}`));
-            } else {
-                console.log(`   total chats=${probeResult?.total}, sample id=${probeResult?.sampleId}`);
-                console.log('   sample keys:', probeResult?.sampleKeys?.join(', '));
-                console.log('   Send any message from your target group — the ID will appear below.');
+    // List all joined groups — fast Puppeteer query, no full chat load
+    console.log('\n   Waiting 3s for chat sync before listing groups…');
+    await new Promise(r => setTimeout(r, 3000));
+    try {
+        const groups = await client.pupPage.evaluate(() => {
+            try {
+                const store = window.require('WAWebCollections');
+                const col   = store.Chat || store.ChatCollection;
+                const arr   = typeof col?.getModelsArray === 'function' ? col.getModelsArray()
+                            : col?.models ? [...col.models] : [];
+                return arr
+                    .filter(c => (c.id?._serialized || '').endsWith('@g.us'))
+                    .map(c => ({
+                        name: c.name || c.formattedTitle || c.id?._serialized || '',
+                        id:   c.id?._serialized || '',
+                    }));
+            } catch (e) {
+                return { error: e.message };
             }
-        } catch (e) {
-            console.error('   Probe failed:', e.message);
+        });
+
+        if (groups?.error) {
+            throw new Error(groups.error);
+        } else if (!Array.isArray(groups) || groups.length === 0) {
+            console.log('   ⚠️  No groups found yet — send a message from your target group and its ID will appear below.');
+        } else {
+            console.log('\n📋 Joined groups (copy the ID into ALLOWED_GROUP_IDS in .env):');
+            console.log('   ─────────────────────────────────────────────────────────────');
+            groups.forEach(g => {
+                const tag = ALLOWED_GROUP_IDS.includes(g.id) ? '  ✅ ALLOWED' : '';
+                console.log(`   "${g.name}"${tag}`);
+                console.log(`     ID: ${g.id}`);
+            });
+            console.log('   ─────────────────────────────────────────────────────────────');
         }
+    } catch (e) {
+        console.error('   Group listing failed:', e.message);
+        console.log('   Send any message from your target group — the ID will appear in the message log below.');
     }
 
     // Heartbeat — keeps "Bot Online" green in the NoticeFlow dashboard
@@ -278,11 +267,20 @@ const _handleMessage = async msg => {
 
     // ── Early exit: check group ID directly from msg.from ────────────────
     // msg.from is the group JID for group messages — no API call needed.
-    // This filters out ALL non-target messages before any async work.
     const remoteId = msg.from || msg.id?.remote?._serialized || '';
     if (!remoteId.endsWith('@g.us')) return; // not a group message
+
     if (ALLOWED_GROUP_IDS.length > 0 && !ALLOWED_GROUP_IDS.includes(remoteId)) {
-        return; // wrong group — silently ignore
+        // Log the non-target group message so the user can identify the group ID
+        let groupName = remoteId;
+        try {
+            const c = await msg.getChat();
+            groupName = c.name || remoteId;
+        } catch { /* fallback to raw ID */ }
+        console.log(`\n👁  [NOT TARGETED] Group: "${groupName}"  ID: ${remoteId}`);
+        console.log(`   type=${msg.type}  body="${(msg.body || '').slice(0, 80)}"`);
+        console.log(`   ➜ Add "${remoteId}" to ALLOWED_GROUP_IDS in .env to track this group.`);
+        return;
     }
 
     // ── Dedup: 'message' + 'message_create' both deliver incoming messages.
